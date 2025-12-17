@@ -1,0 +1,47 @@
+.default-rules: &default-rules
+  - if: $CI_PIPELINE_SOURCE == "schedule"
+    when: never
+  - if: $CI_COMMIT_BRANCH
+
+.default-cache: &default-cache
+  key: "$CI_COMMIT_REF_SLUG"
+  paths:
+    - .npm/
+
+include:
+  # renovate: datasource=gitlab-tags depName=components/renovate registryUrl=https://gitlab.example.com
+  - component: $CI_SERVER_FQDN/components/renovate/validate@v1.0.6
+    inputs:
+      job-prefix: "$CI_COMMIT_SHORT_SHA"
+      job-stage: validate
+
+  # renovate: datasource=gitlab-tags depName=components/renovate registryUrl=https://gitlab.example.com
+  - component: $CI_SERVER_FQDN/components/renovate/renovate@v1.0.6
+    inputs:
+      job-prefix: "$CI_COMMIT_SHORT_SHA"
+      job-stage: build
+
+  # renovate: datasource=gitlab-tags depName=components/semantic-release registryUrl=https://gitlab.example.com
+  - component: $CI_SERVER_FQDN/components/semantic-release/semantic-release@v1.3.15
+    inputs:
+      job-prefix: "$CI_COMMIT_SHORT_SHA"
+      job-stage: release
+      job-rules:
+        - if: $CI_PIPELINE_SOURCE == "schedule"
+          when: never
+        - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      NPM_PRIVATE_REGISTRY: "@semantic-release:registry=${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/npm/"
+
+stages: [validate, build, test, release]
+
+test-node:
+  # renovate: datasource=docker depName=node
+  image: "$CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX/node:22.11.0"
+  stage: test
+  rules: *default-rules
+  cache: *default-cache
+  before_script:
+    - npm ci --cache .npm --prefer-offline
+  script:
+    - npm run lint
+    - npx lockfile-lint --path package-lock.json
